@@ -1,11 +1,13 @@
 package com.forgeecho;
 
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -28,8 +30,8 @@ public class ForgeEchoMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        // /Forge abilities give Echo <players>
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            // /Forge abilities give Echo <players>
             dispatcher.register(Commands.literal("Forge")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.literal("abilities")
@@ -39,33 +41,84 @@ public class ForgeEchoMod implements ModInitializer {
                                 .executes(ctx -> {
                                     Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "targets");
                                     for (ServerPlayer p : players) {
-                                        ItemStack stack = createEcho();
-                                        if (!p.getInventory().add(stack)) {
-                                            p.drop(stack, false);
-                                        }
+                                        giveItem(p, createEcho());
                                     }
                                     ctx.getSource().sendSuccess(
                                         () -> Component.literal("Gave The Forge's Echo to " + players.size() + " player(s)"),
                                         true);
                                     return players.size();
-                                })))))));
+                                }))))));
+
+            // /withered cannons give <players> <ability>
+            dispatcher.register(Commands.literal("withered")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .then(Commands.literal("cannons")
+                    .then(Commands.literal("give")
+                        .then(Commands.argument("targets", EntityArgument.players())
+                            .then(Commands.argument("ability", StringArgumentType.word())
+                                .suggests((ctx, builder) ->
+                                    SharedSuggestionProvider.suggest(CannonAbilities.ids(), builder))
+                                .executes(ctx -> {
+                                    String id = StringArgumentType.getString(ctx, "ability");
+                                    CannonAbilities.Ability ability = CannonAbilities.get(id);
+                                    if (ability == null) {
+                                        ctx.getSource().sendFailure(Component.literal(
+                                            "Unknown ability '" + id + "'. Options: "
+                                                + String.join(", ", CannonAbilities.ids())));
+                                        return 0;
+                                    }
+                                    Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "targets");
+                                    for (ServerPlayer p : players) {
+                                        giveItem(p, ability.item().get());
+                                    }
+                                    ctx.getSource().sendSuccess(
+                                        () -> Component.literal("Gave " + id + " cannon to " + players.size() + " player(s)"),
+                                        true);
+                                    return players.size();
+                                }))))));
+        });
 
         // Right click
         UseItemCallback.EVENT.register((player, world, hand) -> {
             ItemStack stack = player.getItemInHand(hand);
-            if (!isForgeEcho(stack)) return InteractionResult.PASS;
 
-            if (world instanceof ServerLevel level && player instanceof ServerPlayer sp) {
-                if (!sp.getCooldowns().isOnCooldown(stack)) {
-                    BeamAbility.fire(level, sp);
-                    sp.getCooldowns().addCooldown(stack, COOLDOWN_TICKS);
+            if (isForgeEcho(stack)) {
+                if (world instanceof ServerLevel level && player instanceof ServerPlayer sp) {
+                    if (!sp.getCooldowns().isOnCooldown(stack)) {
+                        BeamAbility.fire(level, sp);
+                        sp.getCooldowns().addCooldown(stack, COOLDOWN_TICKS);
+                    }
+                }
+                return InteractionResult.SUCCESS;
+            }
+
+            String abilityId = CannonAbilities.idOf(stack);
+            if (!abilityId.isEmpty()) {
+                CannonAbilities.Ability ability = CannonAbilities.get(abilityId);
+                if (ability != null) {
+                    if (world instanceof ServerLevel level && player instanceof ServerPlayer sp) {
+                        ability.action().use(level, sp, stack);
+                    }
+                    return InteractionResult.SUCCESS;
                 }
             }
-            return InteractionResult.SUCCESS;
+            return InteractionResult.PASS;
         });
 
-        ServerTickEvents.END_SERVER_TICK.register(server -> BlastTask.tickAll());
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> BlastTask.clear());
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            BlastTask.tickAll();
+            OrbitalCrystalCannon.tickAll();
+        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            BlastTask.clear();
+            OrbitalCrystalCannon.clear();
+        });
+    }
+
+    private static void giveItem(ServerPlayer p, ItemStack stack) {
+        if (!p.getInventory().add(stack)) {
+            p.drop(stack, false);
+        }
     }
 
     public static ItemStack createEcho() {
