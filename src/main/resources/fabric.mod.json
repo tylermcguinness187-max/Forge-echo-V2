@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "id": "forgeecho",
+  "id": "tylersmainworldtweaks",
   "version": "${version}",
-  "name": "The Forge's Echo",
-  "description": "Adds /Forge abilities give Echo, an echo shard that fires a devastating sonic beam.",
+  "name": "Tylers Main World Tweaks",
+  "description": "The Forge's items and abilities, the Withered Cannons, a dupe machine toggle and buildable void.",
   "authors": [],
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.forgeecho.ForgeEchoMod"]
+    "main": ["com.tylertweaks.TylerTweaksMod"]
   },
   "depends": {
     "fabricloader": ">=0.18.1",
